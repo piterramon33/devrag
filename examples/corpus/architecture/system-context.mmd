@@ -1,0 +1,39 @@
+---
+title: Acme Shop system context
+---
+flowchart LR
+    Shopper([Shopper])
+
+    subgraph edge [Edge]
+        WEB[Web app]
+        GW[API Gateway]
+    end
+
+    subgraph core [Core services]
+        CO[Checkout API]
+        INV[Inventory Service]
+        NW[Notification Worker]
+    end
+
+    subgraph data [Data stores]
+        ODB[(Orders DB)]
+        IDB[(Inventory DB)]
+        K[(Kafka)]
+    end
+
+    subgraph external [External providers]
+        PG[PayGate]
+        MAIL[Mail relay]
+    end
+
+    Shopper --> WEB --> GW
+    GW -->|POST /orders| CO
+    GW -->|GET /stock| INV
+    CO -->|authorise and capture payments| PG
+    PG -. signed webhooks .-> CO
+    CO -->|orders and outbox rows| ODB
+    CO -->|publishes OrderPlaced| K
+    K -->|orders.placed| INV
+    K -->|orders.placed| NW
+    INV -->|reservations| IDB
+    NW -->|confirmation email| MAIL

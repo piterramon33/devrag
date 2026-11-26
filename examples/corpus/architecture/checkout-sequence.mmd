@@ -1,0 +1,30 @@
+---
+title: Placing an order
+---
+sequenceDiagram
+    actor Shopper
+    participant GW as API Gateway
+    participant CO as Checkout API
+    participant PG as PayGate
+    participant DB as Orders DB
+    participant K as Kafka
+    participant INV as Inventory Service
+    participant NW as Notification Worker
+
+    Shopper->>GW: POST /orders
+    GW->>CO: create order
+    CO->>PG: authorise payment (idempotency key)
+    alt payment declined
+        PG-->>CO: declined
+        CO-->>GW: 402 Payment Required
+    else payment authorised
+        PG-->>CO: authorised
+        CO->>DB: insert order and outbox row in one transaction
+        CO-->>GW: 201 Created
+    end
+    Note over CO,K: the outbox relay publishes within 2 seconds
+    CO-)K: OrderPlaced on orders.placed
+    K-)INV: OrderPlaced
+    INV->>INV: reserve stock
+    K-)NW: OrderPlaced
+    NW->>Shopper: order confirmation email

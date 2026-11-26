@@ -1,0 +1,26 @@
+@startuml deployment
+title Acme Shop production deployment
+
+cloud "CDN" as cdn
+node "Kubernetes cluster (eu-west)" {
+  component "API Gateway" as gw
+  component "Checkout API (8 pods)" as checkout
+  component "Inventory Service (4 pods)" as inventory
+  component "Notification Worker (3 pods)" as worker
+}
+node "Managed data services" {
+  database "Orders DB (Postgres, 400 connections)" as ordersdb
+  database "Inventory DB (Postgres)" as inventorydb
+  queue "Kafka (orders.placed, 12 partitions)" as kafka
+}
+
+cdn --> gw : HTTPS
+gw --> checkout : REST
+gw --> inventory : REST
+checkout --> ordersdb : SQL, pool of 20 per pod
+checkout ..> kafka : publish via outbox relay
+inventory --> inventorydb : SQL
+kafka ..> inventory : consumer group inventory-reservations
+kafka ..> worker : consumer group notification-emails
+note right of ordersdb : one primary and two read replicas
+@enduml

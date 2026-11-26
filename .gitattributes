@@ -1,0 +1,5 @@
+# Store text with LF endings on every platform, so content hashes and line
+# numbers in the sample corpus are the same on Windows, macOS and Linux.
+* text=auto eol=lf
+*.png binary
+*.jpg binary

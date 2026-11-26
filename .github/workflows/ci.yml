@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.11", "3.12", "3.13"]
+        include:
+          - os: windows-latest
+            python: "3.13"
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+      DEVRAG_LLM: "off"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - name: Install
+        run: uv sync --extra llm
+      - name: Lint
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+      - name: Test
+        run: uv run pytest
+      - name: Retrieval quality on the sample corpus
+        run: |
+          uv run devrag ingest examples/corpus
+          uv run devrag eval examples/eval.yaml --min-hit-rate 0.9
+
+  docker:
+    name: docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: docker build -t devrag .
+      - name: Ingest and query the sample corpus in a container
+        run: |
+          docker volume create devrag-data
+          docker run --rm -v devrag-data:/data -v "$PWD/examples/corpus:/corpus:ro" devrag ingest /corpus
+          docker run --rm -v devrag-data:/data devrag ask "How do I roll back a bad checkout deploy?" | tee answer.txt
+          grep -q "acmectl rollback checkout-api" answer.txt

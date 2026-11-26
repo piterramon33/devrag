@@ -1,0 +1,17 @@
+{
+  "id": "INC-1150",
+  "title": "Order confirmation emails delayed by up to three hours",
+  "severity": "SEV3",
+  "service": "notification-worker",
+  "started_at": "2026-10-03",
+  "status": "resolved",
+  "tags": ["email", "kafka", "retries"],
+  "summary": "Order confirmation emails were delayed by up to three hours. Orders and payments were not affected.",
+  "impact": "About 9,400 customers received their confirmation email late. Support received 310 contacts asking whether an order had gone through.",
+  "root_cause": "The mail relay rate-limited Notification Worker after a marketing campaign shared the same sending domain. Each rejected send was retried by retryWithBackoff with five attempts, and the consumer blocks its partition while it retries, so the notification-emails consumer group fell behind on orders.placed.",
+  "resolution": "Moved transactional email to a dedicated sending domain and scaled Notification Worker to 12 replicas until the backlog cleared.",
+  "action_items": [
+    "Send failed emails to a retry topic instead of blocking the partition",
+    "Alert on mail relay 429 responses"
+  ]
+}

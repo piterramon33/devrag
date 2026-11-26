@@ -1,0 +1,38 @@
+# Retrieval checks for the sample corpus. Run with:
+#   devrag ingest examples/corpus && devrag eval examples/eval.yaml
+- question: How do I roll back a bad checkout deploy?
+  expect: [runbook-checkout-latency.md, 2026-03-14-checkout-timeouts.md]
+- question: PoolTimeoutError timed out waiting for a database connection
+  expect: [2026-03-14-checkout-timeouts.md, runbook-checkout-latency.md, db.py]
+- question: Why were customers charged twice?
+  expect: [2026-05-02-duplicate-charges.md]
+- question: What is the maximum DB_POOL_SIZE per pod and why?
+  expect: [runbook-checkout-latency.md, checkout-api/README.md, 2026-03-14-checkout-timeouts.md]
+- question: Where is the retry with exponential backoff implemented for PayGate calls?
+  expect: [payments_client.py]
+  type: code
+- question: retryWithBackoff
+  expect: [retry.ts]
+  type: code
+- question: Which services consume the OrderPlaced event from Kafka?
+  expect: [system-context.mmd, deployment.puml, docs/README.md, reservation.go, consumer.ts]
+- question: What does Checkout API depend on?
+  expect: [system-context.mmd, deployment.puml, docs/README.md]
+  type: diagram
+- question: What happens after the payment is authorised when placing an order?
+  expect: [checkout-sequence.mmd]
+  type: diagram
+- question: Does the card number ever reach our servers?
+  expect: [data-flow.drawio]
+- question: webhook signature mismatch after rotating the secret
+  expect: [2026-09-09-webhook-signature-failures.md, runbook-payment-webhooks.md]
+- question: How do I set up my local development environment?
+  expect: [onboarding.md]
+- question: Why do we use a transactional outbox for order events?
+  expect: [adr-0003-transactional-outbox.md]
+- question: How long is stock reserved before it is released?
+  expect: [reservation.go, inventory-service/README.md]
+- question: Order confirmation emails are arriving late
+  expect: [2026-10-03-delayed-emails.json, runbook-kafka-consumer-lag.md]
+- question: consumer group keeps rebalancing and lag is growing
+  expect: [2026-07-21-stale-inventory.md, runbook-kafka-consumer-lag.md]

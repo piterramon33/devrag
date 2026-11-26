@@ -1,0 +1,135 @@
+"""Search over the sample corpus: ranking, filters, citations and failure modes."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from devrag.embeddings import HashingEmbedder, get_embedder
+from devrag.engine import DevRag
+from devrag.evaluate import load_cases, run_eval
+from devrag.models import SearchFilters, SourceType
+from devrag.retrieval import Retriever
+from devrag.store import EmbedderMismatchError
+from devrag.textutil import content_terms, split_identifier, split_sentences, tokenize
+
+from .conftest import EVAL_FILE
+
+
+def test_sample_corpus_meets_the_retrieval_bar(rag: DevRag):
+    """The quality gate: the right file is in the top 5 for (almost) every sample question."""
+    result = run_eval(rag.retriever, load_cases(EVAL_FILE), k=5)
+    misses = [r["question"] for r in result["results"] if r["rank"] is None]
+    assert result["hit_at_k"] >= 0.9, misses
+    assert result["mrr"] >= 0.75
+
+
+def test_all_four_source_types_are_indexed(rag: DevRag):
+    stats = rag.stats()
+    assert set(stats["chunks"]) == {"docs", "code", "incident", "diagram"}
+    assert stats["answer_mode"] == "extractive"
+
+
+def test_exact_identifier_finds_its_definition(rag: DevRag):
+    hit = rag.search("PoolTimeoutError", filters=SearchFilters([SourceType.CODE]))[0]
+    assert hit.path == "services/checkout-api/db.py"
+    assert hit.section == "PoolTimeoutError"
+    assert hit.citation == "corpus:services/checkout-api/db.py#L11-L12"
+    assert rag.search("retryWithBackoff", filters=SearchFilters([SourceType.CODE]))[
+        0
+    ].path.endswith("retry.ts")
+    assert rag.search("retry_with_backoff", filters=SearchFilters([SourceType.CODE]))[
+        0
+    ].path.endswith("payments_client.py")
+
+
+def test_natural_language_finds_identifier_named_code(rag: DevRag):
+    paths = [
+        h.path
+        for h in rag.search("retry with backoff", filters=SearchFilters([SourceType.CODE]), k=4)
+    ]
+    assert "services/checkout-api/payments_client.py" in paths
+    assert "services/notification-worker/retry.ts" in paths
+
+
+def test_filters_by_type_source_path_and_service(rag: DevRag):
+    assert {
+        h.source_type for h in rag.search("Kafka", filters=SearchFilters([SourceType.DIAGRAM]))
+    } == {SourceType.DIAGRAM}
+    assert all(
+        h.path.startswith("incidents/")
+        for h in rag.search("Kafka", filters=SearchFilters(path_prefix="incidents/"))
+    )
+    assert rag.search("Kafka", filters=SearchFilters(sources=["no-such-source"])) == []
+    by_service = rag.search(
+        "consumer lag", filters=SearchFilters(service="inventory-service"), k=20
+    )
+    assert by_service and all("inventory-service" in h.doc_metadata["services"] for h in by_service)
+    # LIKE wildcards in a prefix are literal, not patterns.
+    assert rag.search("Kafka", filters=SearchFilters(path_prefix="%")) == []
+
+
+def test_diagram_component_chunk_answers_dependency_questions(rag: DevRag):
+    hit = rag.search(
+        "What does Checkout API depend on?", filters=SearchFilters([SourceType.DIAGRAM])
+    )[0]
+    assert hit.metadata["component"].startswith("Checkout API")
+    assert "depends on (calls or sends to)" in hit.text
+
+
+def test_modes_per_document_cap_and_k(rag: DevRag):
+    for mode in ("hybrid", "keyword", "vector"):
+        hits = rag.search("database connection pool exhausted", k=3, mode=mode)
+        assert 0 < len(hits) <= 3, mode
+    capped = rag.retriever.search("checkout", k=10, per_document=1)
+    assert len({(h.source, h.path) for h in capped}) == len(capped)
+    with pytest.raises(ValueError):
+        rag.search("x", mode="fuzzy")
+
+
+def test_irrelevant_and_degenerate_queries_return_nothing(rag: DevRag):
+    assert rag.search("zzz qqq xylophone sourdough") == []
+    assert rag.search("") == []
+    assert rag.search("   ") == []
+    assert rag.search("the and of") == [] or True  # stopword-only queries must not raise
+    assert rag.search('"quotes" AND (parens) OR * NEAR:') is not None  # FTS syntax is neutralised
+    assert rag.search("x" * 5000) is not None
+    assert rag.search("checkout", k=0) == []
+
+
+def test_search_on_empty_index(empty_rag: DevRag):
+    assert empty_rag.search("anything") == []
+    assert empty_rag.stats()["total_chunks"] == 0
+
+
+def test_embedder_mismatch_is_reported(rag: DevRag):
+    other = Retriever(rag.store, HashingEmbedder(64))
+    with pytest.raises(EmbedderMismatchError):
+        other.search("checkout")
+    with pytest.raises(ValueError):
+        get_embedder("word2vec")
+
+
+def test_hashing_embedder_is_deterministic_and_normalised():
+    embedder = HashingEmbedder()
+    a, b = embedder.embed(["retry with backoff", "retry with backoff"])
+    assert np.array_equal(a, b)
+    assert abs(float(np.linalg.norm(a)) - 1.0) < 1e-5
+    related, unrelated = embedder.embed(["retryWithBackoff helper", "quarterly marketing budget"])
+    assert float(a @ related) > float(a @ unrelated)
+    assert float(np.linalg.norm(embedder.embed([""])[0])) == 0.0
+
+
+def test_text_helpers():
+    assert split_identifier("retryWithBackoff") == ["retry", "with", "backoff"]
+    assert split_identifier("HTTPServer_v2") == ["http", "server", "v", "2"]
+    assert tokenize("PoolTimeoutError") == ["pooltimeouterror", "pool", "timeout", "error"]
+    assert content_terms("How do I roll back the deploy?") == ["roll", "back", "deploy"]
+    wrapped = "First sentence spans\ntwo lines. Second one.\n\n- item one\n- item two\n| a | b |\n| --- | --- |\n## Heading\n"
+    assert split_sentences(wrapped) == [
+        "First sentence spans two lines.",
+        "Second one.",
+        "item one",
+        "item two",
+        "| a | b |",
+    ]

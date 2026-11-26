@@ -60,7 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="treat every file as this type instead of detecting it")  # fmt: skip
     ingest.add_argument("--ref", help="branch or tag to fetch (git URLs only)")
     ingest.add_argument("--caption-images", action="store_true",
-                        help="describe PNG/JPEG/WebP/GIF diagrams with Claude vision")  # fmt: skip
+                        help="describe PNG/JPEG/WebP/GIF diagrams with Claude or Gemini")  # fmt: skip
     ingest.add_argument(
         "--no-prune", action="store_true", help="keep index entries for deleted files"
     )

@@ -9,7 +9,7 @@ import pytest
 from devrag.answer import SYSTEM_PROMPT, AnswerEngine
 from devrag.config import Settings
 from devrag.engine import DevRag
-from devrag.llm import ClaudeClient, LLMError, build_llm
+from devrag.llm import ClaudeClient, GeminiClient, LLMError, VisionCaptioner, build_llm
 from devrag.models import SearchFilters, SourceType
 from devrag.modes import build_query, extract_signals, onboard, troubleshoot
 
@@ -270,10 +270,149 @@ def test_claude_client_refusal_and_truncation():
         ClaudeClient("claude-opus-5-5", client=client).complete("s", "u")
 
 
+# --------------------------------------------------------------- Gemini client
+
+
+class StubGeminiModels:
+    """Fails with ``error`` (always, or only for the first ``fail_times`` calls)."""
+
+    def __init__(
+        self, response=None, error: Exception | None = None, fail_times: int | None = None
+    ):
+        self.response = response
+        self.error = error
+        self.fail_times = fail_times
+        self.requests: list[dict] = []
+        self.waits: list[float] = []
+
+    def generate_content(self, **request):
+        self.requests.append(request)
+        failing = self.fail_times is None or len(self.requests) <= self.fail_times
+        if self.error is not None and failing:
+            raise self.error
+        return self.response
+
+
+def gemini_response(text: str | None = "A Gemini answer [1].", finish: str = "STOP", blocked=None):
+    feedback = SimpleNamespace(block_reason=blocked) if blocked else None
+    candidate = SimpleNamespace(finish_reason=SimpleNamespace(name=finish))
+    return SimpleNamespace(text=text, candidates=[candidate], prompt_feedback=feedback)
+
+
+def gemini_client(**kwargs) -> tuple[GeminiClient, StubGeminiModels]:
+    models = StubGeminiModels(**kwargs)
+    client = GeminiClient(
+        "gemini-3.8-flash", client=SimpleNamespace(models=models), sleep=models.waits.append
+    )
+    return client, models
+
+
+def test_gemini_client_request_shape_and_image_input(tmp_path):
+    pytest.importorskip("google.genai")
+    client, models = gemini_client(response=gemini_response())
+    completion = client.complete("system text", "user text")
+    assert completion.text == "A Gemini answer [1]." and not completion.truncated
+    (request,) = models.requests
+    assert request["model"] == "gemini-3.8-flash"
+    assert request["contents"] == ["user text"]
+    assert request["config"].system_instruction == "system text"
+    assert request["config"].max_output_tokens == 16000
+    # The SDK has no time limit by default; devrag always sends one (in milliseconds).
+    assert request["config"].http_options.timeout == 300_000
+
+    image = tmp_path / "diagram.png"
+    image.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+    client.describe_image(image)
+    part, prompt = models.requests[-1]["contents"]
+    assert part.inline_data.mime_type == "image/png" and part.inline_data.data.startswith(
+        b"\x89PNG"
+    )
+    assert "architecture diagram" in prompt
+    assert VisionCaptioner(client).name == "gemini:gemini-3.8-flash"
+    with pytest.raises(LLMError, match="Unsupported image type"):
+        client.describe_image(tmp_path / "diagram.bmp")
+
+
+def test_gemini_client_blocked_truncated_empty_and_errors():
+    pytest.importorskip("google.genai")
+    from google.genai import errors
+
+    assert (
+        gemini_client(response=gemini_response(finish="MAX_TOKENS"))[0].complete("s", "u").truncated
+    )
+    for response in (
+        gemini_response(text=None, finish="SAFETY"),
+        gemini_response(blocked="PROHIBITED_CONTENT"),
+    ):
+        with pytest.raises(LLMError, match="declined"):
+            gemini_client(response=response)[0].complete("s", "u")
+    with pytest.raises(LLMError, match="no text"):
+        gemini_client(response=gemini_response(text="  "))[0].complete("s", "u")
+
+    def api_error(code: int) -> Exception:
+        return errors.APIError(code, {"error": {"code": code, "message": "nope", "status": "X"}})
+
+    for code, message in ((403, "API key"), (404, "not found"), (429, "quota"), (500, "error 500")):
+        with pytest.raises(LLMError, match=message):
+            gemini_client(error=api_error(code))[0].complete("s", "u")
+    with pytest.raises(LLMError, match="Could not reach the Gemini API: ConnectionError"):
+        gemini_client(error=ConnectionError("dns"))[0].complete("s", "u")
+
+    # An overloaded model (503) is retried with a short backoff before giving up.
+    client, models = gemini_client(error=api_error(503), fail_times=2, response=gemini_response())
+    assert client.complete("s", "u").text == "A Gemini answer [1]."
+    assert len(models.requests) == 3 and models.waits == [2.0, 8.0]
+
+    client, models = gemini_client(error=api_error(503))
+    with pytest.raises(LLMError, match=r"overloaded \(tried 3 times\).*DEVRAG_MODEL"):
+        client.complete("s", "u")
+    assert len(models.requests) == 3
+
+    # A wrong key or model name is not worth retrying.
+    client, models = gemini_client(error=api_error(404))
+    with pytest.raises(LLMError):
+        client.complete("s", "u")
+    assert len(models.requests) == 1 and models.waits == []
+
+    # Neither is a request that ran out of time, on the client (the HTTP library's
+    # timeout) or on the server (504): a retry would only wait just as long again.
+    class ReadTimeout(Exception):
+        pass
+
+    for error in (ReadTimeout("slow"), TimeoutError("slow"), api_error(504)):
+        client, models = gemini_client(error=error)
+        with pytest.raises(LLMError, match=r"within 300 seconds.*DEVRAG_GEMINI_TIMEOUT"):
+            client.complete("s", "u")
+        assert len(models.requests) == 1 and models.waits == []
+
+
+def test_gemini_answers_flow_through_the_engine(rag: DevRag):
+    pytest.importorskip("google.genai")
+    client, models = gemini_client(response=gemini_response("Roll back with acmectl [1]."))
+    answer = AnswerEngine(rag.retriever, client).ask("How do I roll back a bad checkout deploy?")
+    assert answer.mode == "llm" and answer.model == "gemini-3.8-flash"
+    assert answer.text == "Roll back with acmectl [1]."
+    assert '<source id="1"' in models.requests[0]["contents"][0]
+
+
 def test_build_llm_respects_settings(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
     assert build_llm(Settings(llm="off")) is None
     assert build_llm(Settings(llm="auto")) is None, "auto stays extractive without credentials"
     with pytest.raises(ValueError):
         build_llm(Settings(llm="gpt"))
+
+
+def test_build_llm_picks_the_provider_that_has_credentials(monkeypatch: pytest.MonkeyPatch):
+    pytest.importorskip("google.genai")
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GOOGLE_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "not-a-real-key")
+    auto = build_llm(Settings(llm="auto"))
+    assert isinstance(auto, GeminiClient) and auto.model == "gemini-3.8-flash"
+    assert build_llm(Settings(llm="gemini", model="gemini-custom")).model == "gemini-custom"
+    assert Settings.from_env().model is None, "no DEVRAG_MODEL means the provider default"
+    assert auto.timeout == 300.0
+    monkeypatch.setenv("DEVRAG_GEMINI_TIMEOUT", "45")
+    assert build_llm(Settings.from_env().with_overrides(llm="gemini")).timeout == 45.0

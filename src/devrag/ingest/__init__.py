@@ -30,7 +30,7 @@ PARSER_VERSION = "1"
 
 
 class ImageCaptioner(Protocol):
-    """Describes an image diagram in text. See :class:`devrag.llm.ClaudeImageCaptioner`."""
+    """Describes an image diagram in text. See :class:`devrag.llm.VisionCaptioner`."""
 
     name: str
 

@@ -18,8 +18,8 @@ productive, and shortening troubleshooting by connecting an error to the inciden
 and code that explain it.
 
 It runs on a laptop with no services and no API key: one SQLite file holds the index, and
-answers are extractive (the best-matching passages) until you add a Claude API key, at
-which point answers are written by the model from the retrieved sources.
+answers are extractive (the best-matching passages) until you add a Claude or Gemini API
+key, at which point answers are written by the model from the retrieved sources.
 
 ## Quickstart
 
@@ -167,7 +167,7 @@ one chunk of numbered steps, because its value is the order.
 | Mermaid | `flowchart`/`graph` (shapes, edge labels, chains, `&`, subgraphs), `sequenceDiagram`, `stateDiagram`, `erDiagram` |
 | PlantUML | Component and deployment diagrams (aliases, packages, arrow direction), sequence diagrams |
 | draw.io | `.drawio`, `.dio`, `.drawio.xml`: plain or compressed pages, containers, edge labels |
-| Images | PNG, JPEG, WebP, GIF, only with `--caption-images` (Claude describes the image; needs an API key) |
+| Images | PNG, JPEG, WebP, GIF, only with `--caption-images` (Claude or Gemini describes the image; needs an API key) |
 
 Other Mermaid diagram types (class, C4, gantt and so on) are indexed as raw text.
 
@@ -220,32 +220,45 @@ For semantic matching, install the `semantic` extra from your clone
 `DEVRAG_EMBEDDER=fastembed` (or `fastembed:<model-name>`). An index is tied to the embedder
 that built it; devrag refuses to mix them and tells you to re-ingest.
 
-### Answers and Claude
+### Generated answers (Claude or Gemini)
+
+Two providers are supported. Install the extra for the one you use and set its key:
 
 ```bash
+# Claude
 uv sync --extra llm          # or: pip install -e ".[llm]"
 export ANTHROPIC_API_KEY=...
+
+# Gemini
+uv sync --extra gemini       # or: pip install -e ".[gemini]"
+export GEMINI_API_KEY=...
+
 devrag ask "Why did checkout time out in March, and what stops it happening again?"
 ```
 
-With credentials present, the retrieved passages and your question are sent to Claude,
+With credentials present, the retrieved passages and your question are sent to the model,
 which is instructed to answer only from those sources, cite them by number, and say so when
 they do not contain the answer. `--no-llm` forces an extractive answer for one command.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `DEVRAG_LLM` | `auto` | `auto` uses Claude when `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is set, `claude` always tries, `off` never does |
-| `DEVRAG_MODEL` | `claude-opus-5-5` | Any current Claude model ID |
-| `DEVRAG_EFFORT` | `medium` | `low`, `medium`, `high`, `xhigh` or `max` |
-| `DEVRAG_REFUSAL_FALLBACK` | `true` | If a safety classifier declines a request, let the API re-run it on a fallback model instead of returning nothing |
+| `DEVRAG_LLM` | `auto` | `auto` uses whichever provider has a key in the environment (Claude if both do); `claude` or `gemini` always tries that one; `off` never calls a model |
+| `DEVRAG_MODEL` | provider default | `claude-opus-5-5` for Claude, `gemini-3.8-flash` for Gemini. Any current model ID of the chosen provider |
+| `DEVRAG_EFFORT` | `medium` | Claude only: `low`, `medium`, `high`, `xhigh` or `max` |
+| `DEVRAG_REFUSAL_FALLBACK` | `true` | Claude only: if a safety classifier declines a request, let the API re-run it on a fallback model instead of returning nothing |
+| `DEVRAG_GEMINI_TIMEOUT` | `300` | Gemini only: seconds to wait for a response before giving up |
 
-If the model call fails (bad key, rate limit, network), the command still returns the
-extractive answer and prints the reason as a warning.
+If the model call fails (bad key, rate limit, quota, network, no response in time), the
+command still returns the extractive answer and prints the reason as a warning. An
+overloaded or failing Gemini model (HTTP 500, 502 or 503) is retried twice, after 2 and
+8 seconds, first.
 
-What leaves your machine: nothing, unless Claude is enabled. Then each `ask`,
+What leaves your machine: nothing, unless a provider is enabled. Then each `ask`,
 `troubleshoot` or `onboard` call sends the retrieved passages (up to about 28,000
-characters) and your question or error text to the Anthropic API. `--caption-images` sends
-the image files being captioned.
+characters) and your question or error text to that provider's API (Anthropic or Google).
+`--caption-images` sends the image files being captioned. Free API tiers can come with
+different data-use terms from paid ones, including use of your prompts to improve the
+provider's products; read the terms before sending private code or incident reports.
 
 ## HTTP API
 
@@ -329,8 +342,12 @@ corpus, not a benchmark: write an eval file for your own content before trusting
 - **The default embedder is lexical.** See [Embeddings](#embeddings). The `fastembed`
   backend is implemented but is not exercised by this repository's tests, because they must
   run without downloading a model.
-- **Claude integration is tested against a stub.** The request the client builds is covered
-  by tests; no test calls the live API.
+- **The Claude and Gemini integrations are tested against stubs.** The requests the clients
+  build and the way they handle refusals, truncation and errors are covered by tests; no
+  automated test calls a live API. By hand, `ask` and `troubleshoot` have been run once
+  against the live Gemini API (`gemini-3.8-flash`, free tier, sample corpus) and returned
+  cited answers; each took more than a minute. The Claude client and image captioning have not
+  been run against a live API.
 - **Only Python gets a real parser.** Other languages use regular expressions, which miss
   unusual declaration styles and nested definitions. Such code is still indexed, in wider
   chunks.
@@ -347,7 +364,7 @@ corpus, not a benchmark: write an eval file for your own content before trusting
 ## Development
 
 ```bash
-uv sync --extra llm
+uv sync --extra llm --extra gemini
 uv run pytest
 uv run ruff check . && uv run ruff format --check .
 ```
@@ -362,7 +379,7 @@ src/devrag/
   retrieval.py   hybrid search and rank fusion
   answer.py      extractive and LLM answers, citations
   modes.py       troubleshoot and onboard
-  llm.py         Claude client and image captioner
+  llm.py         Claude and Gemini clients, image captioner
   api.py, cli.py, engine.py
 ```
 

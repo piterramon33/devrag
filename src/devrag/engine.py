@@ -9,7 +9,7 @@ from .answer import Answer, AnswerEngine
 from .config import Settings
 from .embeddings import Embedder, get_embedder
 from .ingest import IngestReport, ingest_git, ingest_path, is_git_url
-from .llm import ClaudeClient, ClaudeImageCaptioner, LLMClient, LLMError, build_llm
+from .llm import LLMClient, LLMError, VisionCaptioner, build_llm
 from .models import SearchFilters, SearchHit, SourceType
 from .modes import Brief, onboard, troubleshoot
 from .retrieval import Retriever
@@ -62,12 +62,12 @@ class DevRag:
         """Index a local file/folder or a git URL."""
         captioner = None
         if caption_images:
-            if not isinstance(self.llm, ClaudeClient):
+            if not hasattr(self.llm, "describe_image"):
                 raise LLMError(
-                    "Captioning image diagrams needs Claude. Install the 'llm' extra "
-                    "(uv sync --extra llm) and set ANTHROPIC_API_KEY."
+                    "Captioning image diagrams needs Claude or Gemini. Install the 'llm' or "
+                    "'gemini' extra and set ANTHROPIC_API_KEY or GEMINI_API_KEY."
                 )
-            captioner = ClaudeImageCaptioner(self.llm)
+            captioner = VisionCaptioner(self.llm)  # type: ignore[arg-type]
         options: dict[str, Any] = {
             "source": source,
             "forced_type": forced_type,

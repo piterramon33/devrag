@@ -32,6 +32,8 @@ dependencies = [
 [project.optional-dependencies]
 # Generated answers and image-diagram captioning with Claude.
 llm = ["anthropic>=1,<3"]
+# The same, with Google Gemini instead.
+gemini = ["google-genai>=1"]
 # Neural embeddings (downloads an ONNX model on first use).
 semantic = ["fastembed>=0.4"]
 

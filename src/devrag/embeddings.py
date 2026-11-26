@@ -5,8 +5,8 @@ deterministic, so a fresh clone can index and search offline. It captures
 lexical overlap (including sub-word overlap through character n-grams), not
 deep semantics; pair it with the keyword index, which devrag always does.
 
-:class:`FastEmbedEmbedder` is the optional neural backend (``pip install
-devrag[semantic]``).
+:class:`FastEmbedEmbedder` is the optional neural backend (the ``semantic``
+extra: ``uv sync --extra semantic``).
 """
 
 from __future__ import annotations
@@ -93,7 +93,8 @@ class FastEmbedEmbedder:
             from fastembed import TextEmbedding
         except ImportError as exc:  # pragma: no cover - depends on optional extra
             raise RuntimeError(
-                "The fastembed backend needs the optional dependency: pip install 'devrag[semantic]'"
+                "The fastembed backend needs an optional dependency. From a clone of the "
+                'repository run: uv sync --extra semantic (or: pip install -e ".[semantic]")'
             ) from exc
         self._model = TextEmbedding(model_name=model)
         self.name = f"fastembed:{model}"

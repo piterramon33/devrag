@@ -62,7 +62,8 @@ devrag search "retryWithBackoff" --type code        # passages only, no answer
 ```
 
 Filters work on every command: `--type docs|code|incident|diagram`, `--source NAME`,
-`--service NAME`, `--path-prefix PATH`.
+`--service NAME`, `--path-prefix PATH`. On `troubleshoot` and `onboard`, `--type` limits
+the brief to those sections.
 
 ### Troubleshoot
 
@@ -157,8 +158,9 @@ Relations:
 - Kafka -> Inventory Service: orders.placed
 ```
 
-Each diagram gives one overview chunk plus one chunk per component, so "what depends on X?"
-retrieves X's neighbourhood.
+A flowchart, component or draw.io diagram gives one overview chunk plus one chunk per
+component, so "what depends on X?" retrieves X's neighbourhood. A sequence diagram stays
+one chunk of numbered steps, because its value is the order.
 
 | Format | Supported |
 | --- | --- |
@@ -199,7 +201,9 @@ reciprocal rank fusion. Two more signals are added:
   named in the query, gets an extra vote. The definition of `PoolTimeoutError` outranks the
   places that mention it.
 - A match found only by vectors must clear a similarity floor. Without it every question
-  gets an "answer", including questions the index knows nothing about.
+  gets an "answer", including questions the index knows nothing about. (A question that
+  shares even one meaningful word with the corpus still returns passages; the answer is
+  then marked `confidence: low`.)
 
 At most three chunks per file are returned, so one long document cannot fill the results.
 
@@ -211,14 +215,15 @@ and search immediately. It captures shared vocabulary, including partial word ov
 not meaning: it will not connect "slow" to "latency" on its own. The keyword index and the
 structure-aware chunking carry most of the retrieval quality.
 
-For semantic matching, `pip install 'devrag[semantic]'` and set
+For semantic matching, install the `semantic` extra from your clone
+(`uv sync --extra semantic`, or `pip install -e ".[semantic]"`) and set
 `DEVRAG_EMBEDDER=fastembed` (or `fastembed:<model-name>`). An index is tied to the embedder
 that built it; devrag refuses to mix them and tells you to re-ingest.
 
 ### Answers and Claude
 
 ```bash
-uv sync --extra llm          # or: pip install 'devrag[llm]'
+uv sync --extra llm          # or: pip install -e ".[llm]"
 export ANTHROPIC_API_KEY=...
 devrag ask "Why did checkout time out in March, and what stops it happening again?"
 ```
@@ -275,8 +280,11 @@ folders it may read, and it never fetches git URLs.
 ```bash
 docker build -t devrag .
 docker run --rm -v devrag-data:/data -v "$PWD/examples/corpus:/corpus:ro" devrag ingest /corpus
-docker run --rm -p 8000:8000 -v devrag-data:/data devrag
+docker run --rm -p 127.0.0.1:8000:8000 -v devrag-data:/data devrag
 ```
+
+The last command publishes the API on localhost only. To expose it beyond the machine,
+set a key as well: `-e DEVRAG_API_KEY=<a long random value>`.
 
 ## Use it as a library
 

@@ -1,7 +1,7 @@
 """Optional Claude integration: generated answers and image-diagram captions.
 
 devrag works without this module (answers are then extractive). Install the
-extra with ``pip install 'devrag[llm]'``. Credentials are resolved by the
+``llm`` extra with ``uv sync --extra llm``. Credentials are resolved by the
 Anthropic SDK from the environment; devrag never reads or stores them.
 """
 
@@ -66,7 +66,8 @@ class ClaudeClient:
             import anthropic
         except ImportError as exc:
             raise LLMError(
-                "Claude support needs the optional dependency: pip install 'devrag[llm]'"
+                "Claude support needs an optional dependency. From a clone of the repository "
+                'run: uv sync --extra llm (or: pip install -e ".[llm]")'
             ) from exc
         self._anthropic = anthropic
         self.model = model

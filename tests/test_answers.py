@@ -10,6 +10,7 @@ from devrag.answer import SYSTEM_PROMPT, AnswerEngine
 from devrag.config import Settings
 from devrag.engine import DevRag
 from devrag.llm import ClaudeClient, LLMError, build_llm
+from devrag.models import SearchFilters, SourceType
 from devrag.modes import build_query, extract_signals, onboard, troubleshoot
 
 from .conftest import FakeLLM
@@ -134,6 +135,23 @@ def test_troubleshoot_without_a_similar_incident_and_with_empty_input(
     assert "Nothing in the index matches" in empty_rag.troubleshoot("PoolTimeoutError").text
     with pytest.raises(ValueError):
         rag.troubleshoot("   ")
+
+
+def test_type_filter_limits_troubleshoot_and_onboard_sections(rag: DevRag):
+    only_code = rag.troubleshoot(TRACE, SearchFilters([SourceType.CODE]))
+    assert only_code.sections["code"]
+    assert not (
+        only_code.sections["incidents"]
+        or only_code.sections["docs"]
+        or only_code.sections["diagrams"]
+    )
+    assert "past incident" not in only_code.text, "incidents were not searched, so say nothing"
+    assert only_code.text.startswith("Code to inspect:")
+
+    brief = rag.onboard("Checkout API", SearchFilters([SourceType.DOCS, SourceType.DIAGRAM]))
+    assert brief.sections["docs"] and brief.sections["diagrams"]
+    assert not (brief.sections["code"] or brief.sections["incidents"])
+    assert "Key code" not in brief.text
 
 
 def test_troubleshoot_with_llm_sends_the_problem_and_all_source_types(rag: DevRag):

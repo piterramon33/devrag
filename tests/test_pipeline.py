@@ -170,3 +170,16 @@ def test_ingest_from_git_repository(project: Path, empty_rag: DevRag, tmp_path: 
     hit = empty_rag.search("acmectl")[0]
     assert hit.source == "acme/shop"
     assert hit.doc_metadata["commit"] == report.commit
+
+    # A later commit: re-ingesting the same URL refreshes the cached clone in place.
+    write(project, "docs/guide.md", "# Guide\n\nDeploy with the new shipit tool.\n")
+    (project / "arch" / "flow.mmd").unlink()
+    git("add", "-A")
+    git("commit", "-q", "-m", "second")
+    refreshed = empty_rag.ingest(project.as_uri(), source="acme/shop")
+    assert refreshed.commit != report.commit
+    assert refreshed.documents == {"docs": 1} and refreshed.removed == 1
+    assert refreshed.unchanged == 2
+    assert empty_rag.search("shipit")[0].doc_metadata["commit"] == refreshed.commit
+    assert empty_rag.search("acmectl") == []
+    assert len(list((tmp_path / "repos").iterdir())) == 1, "one cached clone, reused"

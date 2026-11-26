@@ -151,13 +151,21 @@ def _gather(
     plan: list[tuple[str, SourceType, str, int, int]],
     filters: SearchFilters | None,
 ) -> dict[str, list[SearchHit]]:
-    """Run one search per ``(section, type, query, k, per_document)`` entry of the plan."""
-    return {
-        name: engine.retriever.search(
+    """Run one search per ``(section, type, query, k, per_document)`` entry of the plan.
+
+    If the caller restricted the source types (``--type incident``), sections of other
+    types are left empty instead of being searched anyway.
+    """
+    wanted = set(filters.source_types) if filters else set()
+    found: dict[str, list[SearchHit]] = {}
+    for name, source_type, query, k, per_doc in plan:
+        if wanted and source_type not in wanted:
+            found[name] = []
+            continue
+        found[name] = engine.retriever.search(
             query, k=k, filters=_typed(filters, source_type), per_document=per_doc
         )
-        for name, source_type, query, k, per_doc in plan
-    }
+    return found
 
 
 def _number_sections(found: dict[str, list[SearchHit]], query: str) -> dict[str, list[Citation]]:
@@ -301,7 +309,10 @@ def troubleshoot(
                 "Also similar: " + "; ".join(f"{i['title']} [{i['n']}]" for i in strong[1:])
             )
     elif citations:
-        lines.append("No past incident closely matches this problem.")
+        # Only claim "no matching incident" when incidents were actually searched.
+        requested = set(filters.source_types) if filters else set()
+        if not requested or SourceType.INCIDENT in requested:
+            lines.append("No past incident closely matches this problem.")
     else:
         lines.append(
             "Nothing in the index matches this problem. Check `devrag stats` to see what is indexed."

@@ -64,7 +64,8 @@ class DevRag:
         if caption_images:
             if not isinstance(self.llm, ClaudeClient):
                 raise LLMError(
-                    "Captioning image diagrams needs Claude. Install 'devrag[llm]' and set ANTHROPIC_API_KEY."
+                    "Captioning image diagrams needs Claude. Install the 'llm' extra "
+                    "(uv sync --extra llm) and set ANTHROPIC_API_KEY."
                 )
             captioner = ClaudeImageCaptioner(self.llm)
         options: dict[str, Any] = {

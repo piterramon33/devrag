@@ -25,7 +25,7 @@ jobs:
       DEVRAG_LLM: "off"
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0
       - name: Install
         run: uv sync --extra llm
       - name: Lint

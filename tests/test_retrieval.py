@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import sys
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -108,6 +111,25 @@ def test_embedder_mismatch_is_reported(rag: DevRag):
         other.search("checkout")
     with pytest.raises(ValueError):
         get_embedder("word2vec")
+
+
+def test_fastembed_floors_depend_on_the_model(monkeypatch: pytest.MonkeyPatch):
+    # A stand-in for the fastembed package, so the test needs no download.
+    class FakeTextEmbedding:
+        def __init__(self, model_name: str) -> None:
+            self.model_name = model_name
+
+        def embed(self, texts):
+            for _ in texts:
+                yield np.ones(4, dtype=np.float32)
+
+    monkeypatch.setitem(sys.modules, "fastembed", SimpleNamespace(TextEmbedding=FakeTextEmbedding))
+    default = get_embedder("fastembed")
+    assert default.name == "fastembed:BAAI/bge-small-en-v1.5" and default.dim == 4
+    assert (default.min_similarity, default.min_similarity_alone) == (0.5, 0.58)
+    assert float(np.linalg.norm(default.embed(["a"])[0])) == pytest.approx(1.0)
+    other = get_embedder("fastembed:some/other-model")
+    assert (other.min_similarity, other.min_similarity_alone) == (0.0, 0.0)
 
 
 def test_hashing_embedder_is_deterministic_and_normalised():

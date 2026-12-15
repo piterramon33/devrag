@@ -220,6 +220,18 @@ For semantic matching, install the `semantic` extra from your clone
 `DEVRAG_EMBEDDER=fastembed` (or `fastembed:<model-name>`). An index is tied to the embedder
 that built it; devrag refuses to mix them and tells you to re-ingest.
 
+The default model is `BAAI/bge-small-en-v1.5`, about 65 MB, downloaded on first use. On the
+sample corpus it scores the same as the default embedder on the evaluation set and ranks
+reworded questions better: "my purchase screen just spins forever before failing" finds
+the checkout timeout incident first. Indexing is slower (under three minutes for the sample
+corpus on a laptop CPU, against seconds).
+
+Neural models give even unrelated text a fairly high similarity, so the noise floor is set
+per model. For `bge-small-en-v1.5` it was measured on the sample corpus: the best match for
+21 on-topic questions scored 0.61 to 0.88, for 10 off-topic ones 0.47 to 0.55, and the floor
+for a match found only by vectors is 0.58. Other models get no floor, so every question
+returns its nearest passages; measure your own corpus before relying on one.
+
 ### Generated answers (Claude or Gemini)
 
 Two providers are supported. Install the extra for the one you use and set its key:
@@ -340,8 +352,9 @@ corpus, not a benchmark: write an eval file for your own content before trusting
 ## Limitations
 
 - **The default embedder is lexical.** See [Embeddings](#embeddings). The `fastembed`
-  backend is implemented but is not exercised by this repository's tests, because they must
-  run without downloading a model.
+  backend has been run by hand on the sample corpus; the automated tests use a stand-in for
+  it, because they must run without downloading a model. Its noise floor was calibrated on
+  that small corpus only.
 - **The Claude and Gemini integrations are tested against stubs.** The requests the clients
   build and the way they handle refusals, truncation and errors are covered by tests; no
   automated test calls a live API. By hand, `ask` and `troubleshoot` have been run once

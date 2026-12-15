@@ -15,7 +15,7 @@ import math
 import zlib
 from collections import Counter
 from collections.abc import Sequence
-from typing import Protocol
+from typing import ClassVar, Protocol
 
 import numpy as np
 
@@ -84,11 +84,17 @@ class HashingEmbedder:
 class FastEmbedEmbedder:
     """Neural embeddings through the optional ``fastembed`` package (ONNX, CPU)."""
 
-    # No noise floor: the right cut-off depends on the model, so ranking alone decides.
-    min_similarity = 0.0
-    min_similarity_alone = 0.0
+    # Noise floors per model: (with a keyword match, vector match alone). Neural models give
+    # unrelated text a high baseline similarity, so the right cut-off depends on the model.
+    # Measured on the sample corpus with bge-small-en-v1.5: the best match for 21 on-topic
+    # questions scored 0.61 to 0.88, for 10 off-topic ones 0.47 to 0.55. Models not listed
+    # get no floor, so every query returns its nearest passages.
+    FLOORS: ClassVar[dict[str, tuple[float, float]]] = {
+        "BAAI/bge-small-en-v1.5": (0.5, 0.58),
+    }
 
     def __init__(self, model: str = "BAAI/bge-small-en-v1.5") -> None:
+        self.min_similarity, self.min_similarity_alone = self.FLOORS.get(model, (0.0, 0.0))
         try:
             from fastembed import TextEmbedding
         except ImportError as exc:  # pragma: no cover - depends on optional extra

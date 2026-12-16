@@ -195,11 +195,17 @@ devrag remove handbook
 
 Each query runs a BM25 keyword search (SQLite FTS5, with identifiers split so that
 `retryWithBackoff` matches "retry with backoff") and a cosine vector search, fused with
-reciprocal rank fusion. Two more signals are added:
+reciprocal rank fusion. Three more signals are added:
 
 - A chunk that *defines* a symbol named in the query, or the diagram chunk for a component
   named in the query, gets an extra vote. The definition of `PoolTimeoutError` outranks the
   places that mention it.
+- In hybrid search, a chunk that holds at least two of the query's rare words (words found
+  in at most 3 chunks) gets up to one more vote, in proportion to how many it holds. Without
+  it, rank fusion let the only chunk saying "fraud", "score" and "risk" fall to 5th, behind
+  chunks that share just "service" and "orders": keyword rank 1 and rank 3 count almost the
+  same, and the hashing embedder does not weigh rare words more. A single rare word earns
+  nothing, because in a small corpus it is often an ordinary word ("happens", "many").
 - A match found only by vectors must clear a similarity floor. Without it every question
   gets an "answer", including questions the index knows nothing about. (A question that
   shares even one meaningful word with the corpus still returns passages; the answer is
@@ -355,14 +361,24 @@ corpus, not a benchmark: write an eval file for your own content before trusting
   backend has been run by hand on the sample corpus; the automated tests use a stand-in for
   it, because they must run without downloading a model. Its noise floor was calibrated on
   that small corpus only.
+- **The rare-word vote was tuned on the sample corpus (124 chunks).** "Rare" is a fixed count
+  (at most 3 chunks), so on a large index it fires less often, and under a narrow filter
+  more words count as rare. It was checked against the 16 eval questions and 14 other
+  questions in all three modes, with no change in their results. A question with only one
+  distinctive word ("which service handles fraud") gets no help from it and can still rank
+  that word's only chunk below chunks that share common words.
 - **The Claude and Gemini integrations are tested against stubs.** The requests the clients
   build and the way they handle refusals, truncation and errors are covered by tests; no
   automated test calls a live API. By hand, `ask` and `troubleshoot` have been run against
   the live Gemini API (`gemini-3.8-flash`, free tier, sample corpus) and returned cited
   answers, most recently with the request time limit in place: 35 and 65 seconds. One
   earlier run lost its connection and fell back to the extractive answer, which is why a
-  dropped connection is now retried. The Claude client and image captioning have not been
-  run against a live API.
+  dropped connection is now retried. Image captioning has been run live once, on a test
+  PNG of a made-up architecture (7 components, 6 labelled arrows, a note): `gemini-3.8-flash`
+  was overloaded at the time, and `gemini-3.7-flash` wrote a description in 129 seconds that
+  named all 11 things checked. A follow-up `ask` hit the 300-second limit and fell back to
+  the extractive answer, which did include the diagram. The Claude client has not been run
+  against a live API.
 - **Only Python gets a real parser.** Other languages use regular expressions, which miss
   unusual declaration styles and nested definitions. Such code is still indexed, in wider
   chunks.

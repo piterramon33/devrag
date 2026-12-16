@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -16,7 +17,7 @@ from devrag.retrieval import Retriever
 from devrag.store import EmbedderMismatchError
 from devrag.textutil import content_terms, split_identifier, split_sentences, tokenize
 
-from .conftest import EVAL_FILE
+from .conftest import CORPUS, EVAL_FILE
 
 
 def test_sample_corpus_meets_the_retrieval_bar(rag: DevRag):
@@ -98,6 +99,46 @@ def test_irrelevant_and_degenerate_queries_return_nothing(rag: DevRag):
     assert rag.search('"quotes" AND (parens) OR * NEAR:') is not None  # FTS syntax is neutralised
     assert rag.search("x" * 5000) is not None
     assert rag.search("checkout", k=0) == []
+
+
+FRAUD_DIAGRAM = """\
+# Checkout payment flow
+
+Components: web-app, checkout-api, fraud-scorer, payments-gateway, orders-db (PostgreSQL),
+order-events (Kafka topic), notification-worker.
+
+- web-app -> checkout-api: POST /orders
+- checkout-api -> fraud-scorer: score order (risk 0-100)
+- checkout-api -> payments-gateway: charge card
+- checkout-api -> orders-db (PostgreSQL): write order
+- checkout-api -> order-events (Kafka topic): publish OrderPlaced
+- order-events (Kafka topic) -> notification-worker: consume
+
+Note: Orders with risk above 80 are held for manual review.
+"""
+
+
+def test_the_one_chunk_with_the_rare_words_wins_fusion(empty_rag: DevRag, tmp_path: Path):
+    # Seen live with an image caption: keyword search ranked it 1st, the hashing embedder
+    # 18th, and plain rank fusion put it 5th behind chunks sharing only "service"/"orders".
+    extra = tmp_path / "extra"
+    extra.mkdir()
+    (extra / "payment-flow.md").write_text(FRAUD_DIAGRAM, encoding="utf-8")
+    empty_rag.ingest(CORPUS)
+    empty_rag.ingest(extra)
+    for question in (
+        "which service scores orders for fraud risk",
+        "Which service scores orders for fraud, and what happens to high-risk orders?",
+    ):
+        assert empty_rag.search(question)[0].path == "payment-flow.md", question
+    # Rare words scattered one per chunk, or a lone ordinary word a small corpus holds once
+    # ("happens"), are not a subject: nobody gets the vote.
+    for question in (
+        "How do I set up my local development environment?",
+        "what happens when stock runs out",
+        "how many partitions does the orders topic have",
+    ):
+        assert empty_rag.retriever._rare_term_share(question, None) == {}, question
 
 
 def test_search_on_empty_index(empty_rag: DevRag):

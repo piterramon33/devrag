@@ -18,6 +18,13 @@ from .store import Store
 from .textutil import STOPWORDS, content_terms
 
 RRF_K = 60
+# A query word found in at most this many chunks is distinctive: the chunks that contain it
+# get one extra fusion vote. Without it, rank fusion lets chunks that share only common words
+# ("service", "orders") outrank the one chunk that says "fraud", because keyword rank 1 and
+# rank 3 are worth almost the same and the vector list (word overlap, for the hashing
+# embedder) does not weigh rare words more.
+RARE_TERM_CHUNKS = 3
+_MAX_RARE_CHECKS = 12  # query words looked up for rarity; long pasted errors stay cheap
 MODES = ("hybrid", "keyword", "vector")
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]{3,}")
 
@@ -101,9 +108,12 @@ class Retriever:
             vector_rank[chunk_id] = rank
             similarity_of[chunk_id] = similarity
 
+        # Only fusion needs this: keyword search alone already weighs rare words (BM25).
+        rare = self._rare_term_share(query, filters) if mode == "hybrid" and keyword else {}
         hits = self.store.get_hits(list(scores))
         for chunk_id, hit in hits.items():
-            scores[chunk_id] += subject_votes(query, hit) / (RRF_K + 1)
+            votes = subject_votes(query, hit) + rare.get(chunk_id, 0.0)
+            scores[chunk_id] += votes / (RRF_K + 1)
         ordered = sorted(scores, key=lambda chunk_id: (-scores[chunk_id], chunk_id))
         results: list[SearchHit] = []
         per_file: dict[tuple[str, str], int] = defaultdict(int)
@@ -123,3 +133,23 @@ class Retriever:
             if len(results) >= k:
                 break
         return results
+
+    def _rare_term_share(self, query: str, filters: SearchFilters | None) -> dict[int, float]:
+        """For each chunk, the share of the query's rare words it contains (0 to 1).
+
+        A word is rare when at most ``RARE_TERM_CHUNKS`` chunks contain it. A chunk counts
+        only if it holds at least two of them: the words a question is about tend to appear
+        together, while a single rare word is too often just an ordinary word that a small
+        corpus happens to contain once ("happens", "many", "set"). Using the share, not a
+        flat vote, keeps one stray rare word ("high" inside a metric name) from weighing as
+        much as the words that matter.
+        """
+        matched: dict[int, int] = defaultdict(int)
+        rare_words = 0
+        for term in list(dict.fromkeys(content_terms(query)))[:_MAX_RARE_CHECKS]:
+            matches = self.store.keyword_search(term, RARE_TERM_CHUNKS + 1, filters)
+            if 0 < len(matches) <= RARE_TERM_CHUNKS:
+                rare_words += 1
+                for chunk_id, _ in matches:
+                    matched[chunk_id] += 1
+        return {chunk_id: count / rare_words for chunk_id, count in matched.items() if count >= 2}

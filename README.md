@@ -262,8 +262,8 @@ they do not contain the answer. `--no-llm` forces an extractive answer for one c
 
 If the model call fails (bad key, rate limit, quota, network, no response in time), the
 command still returns the extractive answer and prints the reason as a warning. An
-overloaded or failing Gemini model (HTTP 500, 502 or 503) is retried twice, after 2 and
-8 seconds, first.
+overloaded or failing Gemini model (HTTP 500, 502 or 503), or a connection dropped before
+any reply, is retried twice, after 2 and 8 seconds, first.
 
 What leaves your machine: nothing, unless a provider is enabled. Then each `ask`,
 `troubleshoot` or `onboard` call sends the retrieved passages (up to about 28,000
@@ -357,10 +357,12 @@ corpus, not a benchmark: write an eval file for your own content before trusting
   that small corpus only.
 - **The Claude and Gemini integrations are tested against stubs.** The requests the clients
   build and the way they handle refusals, truncation and errors are covered by tests; no
-  automated test calls a live API. By hand, `ask` and `troubleshoot` have been run once
-  against the live Gemini API (`gemini-3.8-flash`, free tier, sample corpus) and returned
-  cited answers; each took more than a minute. The Claude client and image captioning have not
-  been run against a live API.
+  automated test calls a live API. By hand, `ask` and `troubleshoot` have been run against
+  the live Gemini API (`gemini-3.8-flash`, free tier, sample corpus) and returned cited
+  answers, most recently with the request time limit in place: 35 and 65 seconds. One
+  earlier run lost its connection and fell back to the extractive answer, which is why a
+  dropped connection is now retried. The Claude client and image captioning have not been
+  run against a live API.
 - **Only Python gets a real parser.** Other languages use regular expressions, which miss
   unusual declaration styles and nested definitions. Such code is still indexed, in wider
   chunks.

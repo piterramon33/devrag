@@ -27,6 +27,8 @@ _CAPTION_SYSTEM = "You describe software architecture diagrams precisely."
 # Server-side Gemini errors worth a short retry. 504 is not one of them: it means the
 # request ran into the time limit devrag itself set, so a retry would wait just as long.
 _GEMINI_TRANSIENT = frozenset({500, 502, 503})
+# HTTP-library errors (httpx and its forks) for a connection dropped before a reply.
+_DROPPED_CONNECTION = frozenset({"RemoteProtocolError", "ConnectError", "ReadError", "WriteError"})
 # Gemini finish reasons that mean the model withheld its answer.
 _GEMINI_DECLINED = frozenset(
     {"SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "LANGUAGE"}
@@ -250,6 +252,11 @@ class GeminiClient:
                 # exceptions. Whatever the cause, the caller can still answer extractively.
                 if isinstance(exc, TimeoutError) or "Timeout" in type(exc).__name__:
                     raise LLMError(slow) from exc
+                if type(exc).__name__ in _DROPPED_CONNECTION and attempt < self.retries:
+                    # A connection cut before any reply (seen live on a flaky network)
+                    # usually works on the next try, like an overloaded model.
+                    self._sleep(2.0 * (attempt + 1) ** 2)
+                    continue
                 raise LLMError(f"Could not reach the Gemini API: {type(exc).__name__}") from exc
 
         feedback = getattr(response, "prompt_feedback", None)

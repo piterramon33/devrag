@@ -379,6 +379,20 @@ def test_gemini_client_blocked_truncated_empty_and_errors():
     class ReadTimeout(Exception):
         pass
 
+    # A connection dropped before any reply is retried like an overloaded model.
+    class RemoteProtocolError(Exception):
+        pass
+
+    client, models = gemini_client(
+        error=RemoteProtocolError("disconnected"), fail_times=2, response=gemini_response()
+    )
+    assert client.complete("s", "u").text == "A Gemini answer [1]."
+    assert len(models.requests) == 3 and models.waits == [2.0, 8.0]
+    client, models = gemini_client(error=RemoteProtocolError("disconnected"))
+    with pytest.raises(LLMError, match="Could not reach the Gemini API: RemoteProtocolError"):
+        client.complete("s", "u")
+    assert len(models.requests) == 3
+
     for error in (ReadTimeout("slow"), TimeoutError("slow"), api_error(504)):
         client, models = gemini_client(error=error)
         with pytest.raises(LLMError, match=r"within 300 seconds.*DEVRAG_GEMINI_TIMEOUT"):

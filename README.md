@@ -317,6 +317,17 @@ docker run --rm -p 127.0.0.1:8000:8000 -v devrag-data:/data devrag
 The last command publishes the API on localhost only. To expose it beyond the machine,
 set a key as well: `-e DEVRAG_API_KEY=<a long random value>`.
 
+The image includes both answer providers. Pass the key through from your environment
+(`-e NAME` with no value), so it is not written into the `docker run` command itself:
+
+```bash
+export GEMINI_API_KEY=...        # or ANTHROPIC_API_KEY
+docker run --rm -p 127.0.0.1:8000:8000 -v devrag-data:/data -e GEMINI_API_KEY devrag
+```
+
+CI builds the image, ingests the sample corpus in it, answers a question with the CLI, and
+serves the API from it (health check, a request rejected without the API key, a search).
+
 ## Use it as a library
 
 ```python

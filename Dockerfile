@@ -8,7 +8,8 @@ RUN apt-get update \
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
-RUN pip install --no-cache-dir ".[llm]"
+# Both answer providers, so ANTHROPIC_API_KEY or GEMINI_API_KEY works in the container.
+RUN pip install --no-cache-dir ".[llm,gemini]"
 
 # Run as an unprivileged user; the index and cloned repositories live on a volume.
 RUN useradd --create-home devrag && mkdir /data && chown devrag:devrag /data

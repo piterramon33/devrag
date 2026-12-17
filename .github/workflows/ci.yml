@@ -52,3 +52,20 @@ jobs:
           docker run --rm -v devrag-data:/data -v "$PWD/examples/corpus:/corpus:ro" devrag ingest /corpus
           docker run --rm -v devrag-data:/data devrag ask "How do I roll back a bad checkout deploy?" | tee answer.txt
           grep -q "acmectl rollback checkout-api" answer.txt
+      - name: Both answer providers are installed in the image
+        run: docker run --rm --entrypoint python devrag -c "import anthropic, google.genai"
+      - name: Serve the HTTP API from the container
+        run: |
+          docker run -d --name devrag-api -p 127.0.0.1:8000:8000 -v devrag-data:/data \
+            -e DEVRAG_API_KEY=ci-smoke-key devrag
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/health && break; sleep 1; done
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8000/search \
+            -H 'Content-Type: application/json' -d '{"query": "rollback"}')
+          test "$code" = 401
+          curl -fsS -X POST http://127.0.0.1:8000/search -H 'X-API-Key: ci-smoke-key' \
+            -H 'Content-Type: application/json' \
+            -d '{"query": "How do I roll back a bad checkout deploy?", "k": 3}' | tee search.json
+          grep -q "acmectl rollback checkout-api" search.json
+      - name: API container log
+        if: always()
+        run: docker logs devrag-api || true

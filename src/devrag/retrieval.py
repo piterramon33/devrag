@@ -15,7 +15,7 @@ from collections import defaultdict
 from .embeddings import Embedder
 from .models import SearchFilters, SearchHit
 from .store import Store
-from .textutil import STOPWORDS, content_terms
+from .textutil import content_terms
 
 RRF_K = 60
 # A query word found in at most this many chunks is distinctive: the chunks that contain it
@@ -29,10 +29,32 @@ MODES = ("hybrid", "keyword", "vector")
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]{3,}")
 
 
-def _identifiers(text: str) -> set[str]:
-    """Identifier-like words, normalised so ``retry_with_backoff`` equals ``retryWithBackoff``."""
-    found = {match.replace("_", "").lower() for match in _IDENTIFIER.findall(text)}
-    return found - STOPWORDS
+def _normalise(identifier: str) -> str:
+    """``retry_with_backoff`` and ``retryWithBackoff`` both become ``retrywithbackoff``."""
+    return identifier.replace("_", "").lower()
+
+
+def _code_words(text: str) -> set[str]:
+    """Words written like code: snake_case, camelCase or PascalCase, or letters with digits.
+
+    A plain word is not one. A question that says "search" or "devrag" is not naming a
+    function ``search`` or a class ``DevRag``; one that says ``PoolTimeoutError`` is.
+    """
+    words = set()
+    for word in _IDENTIFIER.findall(text):
+        core = word.strip("_")
+        if (
+            "_" in core
+            or (any(c.islower() for c in core) and any(c.isupper() for c in core[1:]))
+            or (any(c.isdigit() for c in core) and any(c.isalpha() for c in core))
+        ):
+            words.add(word)
+    return words
+
+
+def _defined_names(symbol: str) -> set[str]:
+    """What a chunk defines: ``DevRag.search`` defines ``search``; ``a, b`` defines both."""
+    return {part.strip().rsplit(".", 1)[-1] for part in symbol.split(",") if part.strip()}
 
 
 def subject_votes(query: str, hit: SearchHit) -> int:
@@ -40,13 +62,17 @@ def subject_votes(query: str, hit: SearchHit) -> int:
 
     A chunk that defines ``retryWithBackoff`` should beat chunks that merely call it, and
     the diagram chunk for the "Checkout API" component should beat chunks where Checkout API
-    is only a neighbour. Exact identifier matches count double.
+    is only a neighbour. A symbol counts only when the query writes it like code and the
+    chunk defines that very name (not a method of a class the query names); an exact match
+    counts double, the same name in another case style once.
     """
     symbol = str(hit.metadata.get("symbol") or "")
     if symbol:
-        if set(_IDENTIFIER.findall(symbol)) & set(_IDENTIFIER.findall(query)):
+        asked = _code_words(query)
+        defined = _defined_names(symbol)
+        if asked & defined:
             return 2
-        if _identifiers(symbol) & _identifiers(query):
+        if {_normalise(word) for word in asked} & {_normalise(name) for name in defined}:
             return 1
     component = str(hit.metadata.get("component") or "")
     if component:

@@ -13,7 +13,7 @@ from devrag.embeddings import HashingEmbedder, get_embedder
 from devrag.engine import DevRag
 from devrag.evaluate import load_cases, run_eval
 from devrag.models import SearchFilters, SourceType
-from devrag.retrieval import Retriever
+from devrag.retrieval import Retriever, subject_votes
 from devrag.store import EmbedderMismatchError
 from devrag.textutil import content_terms, split_identifier, split_sentences, tokenize
 
@@ -45,6 +45,25 @@ def test_exact_identifier_finds_its_definition(rag: DevRag):
     assert rag.search("retry_with_backoff", filters=SearchFilters([SourceType.CODE]))[
         0
     ].path.endswith("payments_client.py")
+
+
+def test_symbol_votes_need_a_name_written_like_code():
+    def votes(query: str, symbol: str) -> int:
+        return subject_votes(query, SimpleNamespace(metadata={"symbol": symbol}))
+
+    # Seen with devrag indexed on its own repository: plain words in a question voted for
+    # methods named after them, and "devrag" voted for every method of the DevRag class.
+    assert votes("How do I run devrag in Docker?", "DevRag.close") == 0
+    assert votes("How are rare words weighted in hybrid search?", "DevRag.search") == 0
+    assert votes("How do I ingest a git repository?", "DevRag.ingest") == 0
+    assert votes("where do we store card details", "Store, OrderPlaced") == 0
+    # A name written like code still votes for the chunk that defines it.
+    assert votes("PoolTimeoutError timed out", "PoolTimeoutError") == 2
+    assert votes("What is the maximum DB_POOL_SIZE per pod?", "DB_POOL_SIZE") == 2
+    assert votes("what does DevRag do", "DevRag") == 2
+    assert votes("what does DevRag do", "DevRag.search") == 0
+    assert votes("retry_with_backoff", "retry_with_backoff") == 2
+    assert votes("retry_with_backoff", "RetryOptions, retryWithBackoff, sleep") == 1
 
 
 def test_natural_language_finds_identifier_named_code(rag: DevRag):

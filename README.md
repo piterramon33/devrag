@@ -199,7 +199,9 @@ reciprocal rank fusion. Three more signals are added:
 
 - A chunk that *defines* a symbol named in the query, or the diagram chunk for a component
   named in the query, gets an extra vote. The definition of `PoolTimeoutError` outranks the
-  places that mention it.
+  places that mention it. The query must write the name like code (`PoolTimeoutError`,
+  `DB_POOL_SIZE`, `retry_with_backoff`): a plain word such as "search" does not vote for a
+  method called `search`, and naming a class does not vote for every one of its methods.
 - In hybrid search, a chunk that holds at least two of the query's rare words (words found
   in at most 3 chunks) gets up to one more vote, in proportion to how many it holds. Without
   it, rank fusion let the only chunk saying "fraud", "score" and "risk" fall to 5th, behind

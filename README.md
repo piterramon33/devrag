@@ -234,6 +234,13 @@ reworded questions better: "my purchase screen just spins forever before failing
 the checkout timeout incident first. Indexing is slower (under three minutes for the sample
 corpus on a laptop CPU, against seconds).
 
+It is not a guaranteed gain. On devrag's own repository (58 files, 492 chunks), with 18
+questions whose answers are known, it found the right file first for 10 of them against 11
+with the default embedder, and within the top five for 16 with either. Indexing took 394
+seconds against 45. Questions whose words differ from the code's ("which folders are
+skipped" for `IGNORED_DIRS`) were missed by both. Try it on your own corpus with
+`devrag eval` before switching.
+
 Neural models give even unrelated text a fairly high similarity, so the noise floor is set
 per model. For `bge-small-en-v1.5` it was measured on the sample corpus: the best match for
 21 on-topic questions scored 0.61 to 0.88, for 10 off-topic ones 0.47 to 0.55, and the floor
@@ -371,9 +378,9 @@ corpus, not a benchmark: write an eval file for your own content before trusting
 ## Limitations
 
 - **The default embedder is lexical.** See [Embeddings](#embeddings). The `fastembed`
-  backend has been run by hand on the sample corpus; the automated tests use a stand-in for
-  it, because they must run without downloading a model. Its noise floor was calibrated on
-  that small corpus only.
+  backend has been run by hand on the sample corpus and on devrag's own repository (where it
+  did not beat the default); the automated tests use a stand-in for it, because they must
+  run without downloading a model. Its noise floor was calibrated on the small corpus only.
 - **The rare-word vote was tuned on the sample corpus (124 chunks).** "Rare" is a fixed count
   (at most 3 chunks), so on a large index it fires less often, and under a narrow filter
   more words count as rare. It was checked against the 16 eval questions and 14 other

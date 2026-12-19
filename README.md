@@ -409,8 +409,12 @@ corpus, not a benchmark: write an eval file for your own content before trusting
 - **One writer at a time.** The index is a single SQLite file: fine for a team, not a
   multi-tenant service. There are no per-user permissions; anyone who can query the API can
   read everything that was indexed.
-- **Stopwords and the answer prompt are English.** Other languages index and search (text
-  is handled as Unicode), with less precise keyword ranking.
+- **English first, Spanish second.** Questions drop English and Spanish function words
+  ("how", "the", "cómo", "el") before keyword search. On a Spanish project with 18
+  questions this raised the right file to first place for 14 instead of 12, with no change
+  on the English corpora. The answer prompt and the hashing embedder's stopwords are English
+  only (the embedder's list was left alone so existing indexes stay valid). Other languages
+  index and search (text is handled as Unicode), with less precise keyword ranking.
 
 ## Development
 

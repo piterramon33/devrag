@@ -25,6 +25,22 @@ STOPWORDS = frozenset(
     """.split()
 )
 
+# Spanish function words, dropped from the terms a query searches for. They are kept out of
+# STOPWORDS on purpose: the hashing embedder uses STOPWORDS to build document vectors, and
+# changing it would make every existing index disagree with new queries. Words that also
+# carry meaning in English code are left out: "es" (Elasticsearch), "no", "sin" (the math
+# function), "algo", "era", "solo".
+SPANISH_STOPWORDS = frozenset(
+    """
+    de del la las el los lo le les un una unos unas al y o u e que qué se su sus en con
+    para por como cómo cual cuál cuales cuáles cuando cuándo donde dónde quien quién
+    cuanto cuánto cuanta cuánta cuantos cuántos este esta estos estas ese esa esos esas
+    esto eso más mas pero porque ya muy también tambien entre sobre hasta desde hay
+    está están estan ser son fue sea hace mi mis tu tus te nos os me ni
+    """.split()
+)
+_QUERY_STOPWORDS = STOPWORDS | SPANISH_STOPWORDS
+
 
 def split_identifier(token: str) -> list[str]:
     """``retryWithBackoff`` / ``retry_with_backoff`` -> ``[retry, with, backoff]``."""
@@ -52,8 +68,8 @@ def tokenize(text: str) -> list[str]:
 
 
 def content_terms(text: str) -> list[str]:
-    """Tokens that carry meaning: no stopwords, no single characters."""
-    return [t for t in tokenize(text) if t not in STOPWORDS and len(t) > 1]
+    """Tokens that carry meaning: no English or Spanish stopwords, no single characters."""
+    return [t for t in tokenize(text) if t not in _QUERY_STOPWORDS and len(t) > 1]
 
 
 def split_sentences(text: str) -> list[str]:
